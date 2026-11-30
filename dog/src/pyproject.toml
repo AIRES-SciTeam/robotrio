@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "runner"
+version = "0.1.0"
+description = "Interactive code runner and camera stream for the robot dog"
+requires-python = ">=3.11"
+dependencies = [
+  "pupil_apriltags",
+  "opencv-python",
+  "prompt-toolkit>=3.0,<4"
+]
+
+[project.scripts]
+"run" = "runner.main:main"
+
+[tool.setuptools]
+packages = ["runner"]
+
+
+# "xgolib",
+# "picamera2",
+# "numpy",

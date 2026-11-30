@@ -1,0 +1,13 @@
+services:
+  robotrio_ros:
+    build: .
+    image: robotrio-ros:local
+    network_mode: host
+    environment:
+      ROS_DOMAIN_ID: "26"
+    volumes:
+      - /home/pi/robotrio/ros:/robotrio/ros
+      - /home/pi/robotrio/logs:/robotrio/logs
+    stdin_open: true
+    tty: true
+    

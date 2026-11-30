@@ -1,0 +1,12 @@
+sudo
+git
+lsb-release
+python3
+python3-pip
+python3-venv
+ros-rolling-rclpy
+ros-rolling-sensor-msgs
+ros-rolling-geometry-msgs
+ros-rolling-nav-msgs
+ros-rolling-tf2-ros
+ros-rolling-robot-state-publisher

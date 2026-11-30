@@ -1,0 +1,19 @@
+{
+    "logger": {
+        "logs_dir": "/home/pi/robotrio/logs",
+        "use_time_dir": false,
+        "basic_level": "trace",
+        "main_logger_console_level": "trace",
+        "clean_slate": true
+    },
+    "runner": {
+        "dog_port": "/dev/ttyAMA0",
+        "dog_baud": 115200,
+        "camera_handler_params": {
+            "apriltags_families": ["tag36h11", "tag25h9"],
+            "save_to": "/home/pi/robotrio/logs/captures",
+            "record": true,
+            "stream_port": 8080
+        }
+    }
+}

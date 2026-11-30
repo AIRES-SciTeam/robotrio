@@ -1,0 +1,4 @@
+# No additional PyPI dependencies are needed for the TCP/JSON bridge yet.
+# socket, json, threading and queue are part of the Python standard library.
+# Install rclpy and ROS message packages through requirements.apt.txt.
+# The host runner owns xgolib, Picamera2 and the UART connection.

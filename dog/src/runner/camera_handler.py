@@ -159,7 +159,7 @@ class CameraHandler:
         record : bool = False,
         log_level : str = "info",
         camera_params : Tuple[float, float, float, float] = (794.46859366, 793.68863406, 631.52134703, 337.94348282),
-        stream_port : int = 8080
+        stream_port : int = 1265
     ):
         """
         Настраивает камеру, детекторы и статистику, затем запускает обработку.

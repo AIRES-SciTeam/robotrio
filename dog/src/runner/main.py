@@ -41,6 +41,12 @@ def main():
         if not isinstance(camera_params, dict):
             main_logger.error("camera_handler_params must be a JSON object")
             return 1
+        telemetry_params = runner_params.get("telemetry_params", {})
+        if telemetry_params is None:
+            telemetry_params = {}
+        if not isinstance(telemetry_params, dict):
+            main_logger.error("telemetry_params must be a JSON object")
+            return 1
 
         logger_fabric = LoggerFabric(**logger_params)
         main_logger = logger_fabric.get_logger()
@@ -54,6 +60,7 @@ def main():
             "save_to": "./captures",
             **camera_params
         }
+        runner_params["telemetry_params"] = telemetry_params
         runner = Runner(logger_fabric, **runner_params)
         if not runner.ready:
             main_logger.error("Test runner initialization failed")

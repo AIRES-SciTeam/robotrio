@@ -1,6 +1,7 @@
 from typing import Dict, Any
 from pathlib import Path
 import ast, shlex, importlib.util, sys, uuid
+import threading
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.patch_stdout import StdoutProxy
@@ -9,6 +10,32 @@ from xgolib import XGO_DOG
 
 from .logger_fabric import LoggerFabric, logging
 from .camera_handler import CameraHandler
+from .telemetry import Telemetry
+
+
+class _LockedDog:
+    """
+    Обеспечивает последовательный доступ к методам XGO_DOG.
+
+    Передаёт вызовы исходному объекту под общей блокировкой, чтобы команды
+    терминала, тестовые сценарии и телеметрия не обращались к UART
+    одновременно. Невызываемые атрибуты возвращаются без изменений.
+    """
+
+    def __init__(self, dog):
+        self._dog = dog
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name):
+        value = getattr(self._dog, name)
+        if not callable(value):
+            return value
+
+        def call(*args, **kwargs):
+            with self._lock:
+                return value(*args, **kwargs)
+
+        return call
 
 
 # region Runner
@@ -21,6 +48,7 @@ class Runner:
     - dog_port: Последовательный порт робота.
     - dog_baud: Скорость подключения к роботу.
     - camera_handler_params: Параметры CameraHandler.
+    - telemetry_params: Параметры Telemetry.
     """
     # region Инициализация и остановка
     def __init__(
@@ -29,16 +57,19 @@ class Runner:
         *,
         dog_port : str = "/dev/ttyAMA0",
         dog_baud : int = 115200,
-        camera_handler_params : Dict[str, Any] | None = None
+        camera_handler_params : Dict[str, Any] | None = None,
+        telemetry_params : Dict[str, Any] | None = None,
     ):
         self._logger = logger_fabric.get_logger(f"{type(self).__name__}")
         self._cam_handler = None
         self._dog = None
+        self._telemetry = None
         self._ready = False
         self._stopped = False
         try:
             self._cam_handler = CameraHandler(logger_fabric, **(camera_handler_params or {}))
-            self._dog = XGO_DOG(port=dog_port, baud=dog_baud)
+            self._dog = _LockedDog(XGO_DOG(port=dog_port, baud=dog_baud))
+            self._telemetry = Telemetry(logger_fabric, self._dog, **(telemetry_params or {}))
         except (Exception, KeyboardInterrupt):
             self._logger.exception("Runner initialization failed")
             self.stop()
@@ -73,6 +104,11 @@ class Runner:
             return
         self._stopped = True
         self._ready = False
+        if self._telemetry is not None:
+            try:
+                self._telemetry.stop()
+            except Exception:
+                self._logger.exception("Failed to stop telemetry")
         self._reset_dog()
         if self._cam_handler is not None:
             try:
@@ -156,10 +192,10 @@ class Runner:
         if not parts:
             return True
         name, *args = parts
-        if name in ("exit", "help", "shot") and args:
+        if name in ("stop", "help", "shot") and args:
             self._logger.warning("Usage: %s", name)
             return True
-        if name == "exit":
+        if name == "stop":
             return False
         if name == "help":
             self._logger.info(

@@ -10,4 +10,15 @@ services:
       - /home/pi/robotrio/logs:/robotrio/logs
     stdin_open: true
     tty: true
-    
+
+  telemetry_bridge:
+    build: .
+    image: robotrio-ros:local
+    network_mode: host
+    environment:
+      ROS_DOMAIN_ID: "26"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: "SUBNET"
+    volumes:
+      - /home/pi/robotrio/ros:/robotrio/ros:ro
+    command: ["python3", "/robotrio/ros/telemetry_bridge.py"]
+    restart: unless-stopped

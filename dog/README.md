@@ -115,3 +115,27 @@ docker-compose run --rm robotrio_ros
 ```
 
 `docker/docker-compose.yml` использует сеть хоста и монтирует папки `ros` и `logs`. Команды `dog` и камера работают в хостовом раннере, а не внутри этого контейнера.
+
+### Публикация телеметрии в ROS 2
+
+После запуска раннера на Pi запустите ROS-ноду отдельным сервисом:
+
+```bash
+cd ~/robotrio/docker
+docker-compose up -d --build telemetry_bridge
+docker-compose logs -f telemetry_bridge
+```
+
+Нода читает JSON-строки из `127.0.0.1:2829` и переподключается после перезапуска раннера. TCP-мост допускает несколько клиентов, поэтому `nc` на Pi можно использовать одновременно с ROS-нодой. Нода публикует полный снимок в `/dog/telemetry` (`std_msgs/msg/String`, JSON). Если доступны все 15 углов моторов, дополнительно публикует `/joint_states` (`sensor_msgs/msg/JointState`): имена `motor_11` … `motor_53`, положения в радианах, время измерения из `timestamp`. При `null` хотя бы у одного мотора новый `/joint_states` не публикуется; исходный снимок остаётся доступен в `/dog/telemetry`.
+
+На компьютере с ROS 2 в той же локальной сети:
+
+```bash
+source /opt/ros/rolling/setup.bash
+export ROS_DOMAIN_ID=26
+export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+ros2 topic echo /dog/telemetry
+# В другом терминале: ros2 topic echo /joint_states
+```
+
+Для обнаружения узлов компьютеру и Pi нужен один `ROS_DOMAIN_ID`; сеть должна пропускать трафик обнаружения DDS. Проверить список топиков можно командой `ros2 topic list`. Остановить сервис: `docker-compose stop telemetry_bridge`.

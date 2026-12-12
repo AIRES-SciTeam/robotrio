@@ -1,0 +1,8 @@
+curl
+git
+tree
+tmux
+build-essential
+cmake
+pkg-config
+python3-venv

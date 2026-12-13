@@ -5,8 +5,10 @@ services:
     network_mode: host
     environment:
       ROS_DOMAIN_ID: "26"
+      ROS_AUTOMATIC_DISCOVERY_RANGE: "SUBNET"
+      FASTDDS_BUILTIN_TRANSPORTS: "UDPv4"
     volumes:
-      - /home/pi/robotrio/ros:/robotrio/ros
+      - /home/pi/robotrio/docker/ros:/robotrio/ros
       - /home/pi/robotrio/logs:/robotrio/logs
     stdin_open: true
     tty: true
@@ -18,7 +20,8 @@ services:
     environment:
       ROS_DOMAIN_ID: "26"
       ROS_AUTOMATIC_DISCOVERY_RANGE: "SUBNET"
+      FASTDDS_BUILTIN_TRANSPORTS: "UDPv4"
     volumes:
-      - /home/pi/robotrio/ros:/robotrio/ros:ro
+      - /home/pi/robotrio/docker/ros:/robotrio/ros:ro
     command: ["python3", "/robotrio/ros/telemetry_bridge.py"]
     restart: unless-stopped

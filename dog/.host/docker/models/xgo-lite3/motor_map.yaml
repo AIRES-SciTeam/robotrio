@@ -1,0 +1,156 @@
+version: 1
+
+motors:
+    "11":
+        description: "Front-left shank"
+        max: 50
+        min: -70
+        targets:
+            - joint: FL_shank_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "12":
+        description: "Front-left thigh"
+        max: 90
+        min: -70
+        targets:
+            - joint: FL_thigh_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "13":
+        description: "Front-left hip"
+        max: 30
+        min: -30
+        targets:
+            - joint: FL_hip_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "21":
+        description: "Front-right shank"
+        max: 50
+        min: -70
+        targets:
+            - joint: FR_shank_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "22":
+        description: "Front-right thigh"
+        max: 90
+        min: -70
+        targets:
+            - joint: FR_thigh_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "23":
+        description: "Front-right hip"
+        max: 30
+        min: -30
+        targets:
+            - joint: FR_hip_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "31":
+        description: "Rear-right shank"
+        max: 50
+        min: -70
+        targets:
+            - joint: RR_shank_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "32":
+        description: "Rear-right thigh"
+        max: 90
+        min: -70
+        targets:
+            - joint: RR_thigh_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "33":
+        description: "Rear-right hip"
+        max: 30
+        min: -30
+        targets:
+            - joint: RR_hip_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "41":
+        description: "Rear-left shank"
+        max: 50
+        min: -70
+        targets:
+            - joint: RL_shank_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "42":
+        description: "Rear-left thigh"
+        max: 90
+        min: -70
+        targets:
+            - joint: RL_thigh_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "43":
+        description: "Rear-left hip"
+        max: 30
+        min: -30
+        targets:
+            - joint: RL_hip_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "51":
+        description: "Claw motor, 'min' is maximum disclosure; provisional +/-10 mm mapping"
+        max: 65
+        min: -65
+        targets:
+            - joint: L_claw_joint
+              zero_deg: 0
+              scale: 0.00015384615384615385
+              offset: 0
+            - joint: R_claw_joint
+              zero_deg: 0
+              scale: -0.00015384615384615385
+              offset: 0
+
+    "52":
+        description: "Forearm, cw-right"
+        max: 70
+        min: -115
+        targets:
+            - joint: forearm_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0
+
+    "53":
+        description: "Mainarm, cw-right"
+        max: 90
+        min: -85
+        targets:
+            - joint: mainarm_joint
+              zero_deg: 0
+              scale: 0.0174533
+              offset: 0

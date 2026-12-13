@@ -27,16 +27,11 @@ RUN curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyri
 RUN echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null
 RUN apt-get update && apt-get install -y \
     ros-rolling-ros-gz \
-    ros-rolling-gz-ros2-control \
-    ros-rolling-controller-manager \
-    ros-rolling-joint-state-broadcaster \
-    ros-rolling-forward-command-controller \
-    ros-rolling-robot-state-publisher \
-    ros-rolling-ros2launch \
-&& rm -rf /var/lib/apt/lists/*
-RUN test -f /opt/ros/rolling/lib/libgz_ros2_control-system.so
+    ros-rolling-rclpy \
+    ros-rolling-sensor-msgs \
+    python3-yaml && \
+    rm -rf /var/lib/apt/lists/*
 ENV GZ_SIM_RESOURCE_PATH="/robotrio/scene:/robotrio/models:$GZ_SIM_RESOURCE_PATH"
-ENV GZ_SIM_SYSTEM_PLUGIN_PATH="/opt/ros/rolling/lib:$GZ_SIM_SYSTEM_PLUGIN_PATH"
 
 # Python venv
 RUN python3 -m venv --system-site-packages /opt/python-venv

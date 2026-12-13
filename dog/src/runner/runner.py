@@ -90,7 +90,7 @@ class Runner:
         """
         if self._dog is None:
             return
-        for name in ("stop", "reset"):
+        for name in ("stop", "load_allmotor", "reset"):
             try:
                 getattr(self._dog, name)()
             except Exception:
@@ -204,7 +204,7 @@ class Runner:
                 "  - shot -- take a camera snapshot\n"
                 "  - run <name> -- run a Python test file\n"
                 "  - dog <method>(<args>) -- call an XGO_DOG API method\n"
-                "  - exit -- exit the program"
+                "  - stop -- exit the program"
             )
         elif name == "shot":
             self._cam_handler.shot()

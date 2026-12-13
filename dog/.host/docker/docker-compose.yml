@@ -11,7 +11,10 @@ x-dev: &simdog-settings
     - NVIDIA_VISIBLE_DEVICES=all
     - NVIDIA_DRIVER_CAPABILITIES=all
     - GZ_SIM_RESOURCE_PATH=/robotrio/scene:/robotrio/models
-    - GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/ros/rolling/lib
+    - ROS_DOMAIN_ID=26
+    - ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+    - FASTDDS_BUILTIN_TRANSPORTS=UDPv4
+    - PYTHONUNBUFFERED=1
   volumes:
     - .:/robotrio
     - /tmp/.X11-unix:/tmp/.X11-unix:rw

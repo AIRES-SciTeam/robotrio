@@ -12,7 +12,7 @@
 | `ws/test_*.py` | Сценарии для команды `run <имя>` внутри раннера |
 | `setup.bash` | Активация окружения, переходы по папкам, настройка libcamera |
 | `.host/terminal.sh` | Терминал с панелями робота, Docker и синхронизации |
-| `docker/` | Контейнер ROS 2 |
+| `docker/` | Контейнер ROS 2 и отправляющая нода в `docker/ros` |
 
 ## Телеметрия
 
@@ -114,7 +114,7 @@ docker-compose build
 docker-compose run --rm robotrio_ros
 ```
 
-`docker/docker-compose.yml` использует сеть хоста и монтирует папки `ros` и `logs`. Команды `dog` и камера работают в хостовом раннере, а не внутри этого контейнера.
+`docker/docker-compose.yml` использует сеть хоста и монтирует папки `docker/ros` и `logs`. Команды `dog` и камера работают в хостовом раннере, а не внутри этого контейнера.
 
 ### Публикация телеметрии в ROS 2
 
@@ -128,14 +128,12 @@ docker-compose logs -f telemetry_bridge
 
 Нода читает JSON-строки из `127.0.0.1:2829` и переподключается после перезапуска раннера. TCP-мост допускает несколько клиентов, поэтому `nc` на Pi можно использовать одновременно с ROS-нодой. Нода публикует полный снимок в `/dog/telemetry` (`std_msgs/msg/String`, JSON). Если доступны все 15 углов моторов, дополнительно публикует `/joint_states` (`sensor_msgs/msg/JointState`): имена `motor_11` … `motor_53`, положения в радианах, время измерения из `timestamp`. При `null` хотя бы у одного мотора новый `/joint_states` не публикуется; исходный снимок остаётся доступен в `/dog/telemetry`.
 
-На компьютере с ROS 2 в той же локальной сети:
+На компьютере ROS 2 и Gazebo работают в одном контейнере `simdog`.
+После `docker compose run --rm simdog` запустите в контейнере `./start.sh`.
+В другом терминале этого контейнера проверьте приём:
 
 ```bash
-source /opt/ros/rolling/setup.bash
-export ROS_DOMAIN_ID=26
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-ros2 topic echo /dog/telemetry
-# В другом терминале: ros2 topic echo /joint_states
+ros2 topic echo --once /joint_states
 ```
 
 Для обнаружения узлов компьютеру и Pi нужен один `ROS_DOMAIN_ID`; сеть должна пропускать трафик обнаружения DDS. Проверить список топиков можно командой `ros2 topic list`. Остановить сервис: `docker-compose stop telemetry_bridge`.

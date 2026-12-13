@@ -762,11 +762,6 @@
           <lower>-0.01</lower>
           <upper>0.01</upper>
         </limit>
-        <mimic joint="L_claw_joint">
-          <multiplier>-1</multiplier>
-          <offset>0</offset>
-          <reference>0</reference>
-        </mimic>
       </axis>
     </joint>
     <joint name="FR_hip_joint" type="revolute">
@@ -913,128 +908,90 @@
         </limit>
       </axis>
     </joint>
-    <ros2_control name="XgoLite3System" type="system">
-      <hardware>
-        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
-      </hardware>
-      <joint name="mainarm_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="forearm_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="L_claw_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="R_claw_joint">
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FR_hip_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FR_thigh_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FR_shank_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FL_hip_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FL_thigh_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="FL_shank_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RR_hip_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RR_thigh_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RR_shank_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RL_hip_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RL_thigh_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-      <joint name="RL_shank_joint">
-        <command_interface name="position" />
-        <state_interface name="position">
-          <param name="initial_value">0</param>
-        </state_interface>
-        <state_interface name="velocity" />
-      </joint>
-    </ros2_control>
-    <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>/robotrio/models/xgo-lite3/config/controllers.yaml</parameters>
-      <hold_joints>true</hold_joints>
-      <ros>
-        <namespace>/xgo_lite3</namespace>
-      </ros>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>mainarm_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/mainarm_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>forearm_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/forearm_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>L_claw_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/L_claw_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>R_claw_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/R_claw_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FR_hip_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FR_hip_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FR_thigh_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FR_thigh_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FR_shank_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FR_shank_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FL_hip_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FL_hip_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FL_thigh_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FL_thigh_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>FL_shank_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/FL_shank_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RR_hip_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RR_hip_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RR_thigh_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RR_thigh_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RR_shank_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RR_shank_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RL_hip_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RL_hip_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RL_thigh_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RL_thigh_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>RL_shank_joint</joint_name>
+      <topic>/model/xgo-lite3/joint/RL_shank_joint/0/cmd_pos</topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>/model/xgo-lite3/joint_state</topic>
+      <update_rate>50</update_rate>
     </plugin>
   </model>
 </sdf>

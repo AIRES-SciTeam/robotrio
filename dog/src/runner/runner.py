@@ -203,6 +203,7 @@ class Runner:
                 "  - help -- show help\n"
                 "  - shot -- take a camera snapshot\n"
                 "  - run <name> -- run a Python test file\n"
+                "  - mission pickup -- run search, approach and pickup\n"
                 "  - dog <method>(<args>) -- call an XGO_DOG API method\n"
                 "  - stop -- exit the program"
             )
@@ -213,9 +214,29 @@ class Runner:
                 self._logger.error("Usage: run <name>")
             else:
                 self._run(args[0])
+        elif name == "mission":
+            if args != ["pickup"]:
+                self._logger.error("Usage: mission pickup")
+            else:
+                self._run_pickup_mission()
         else:
             self._logger.error("Unknown command: %s", name)
         return True
+
+    def _run_pickup_mission(self):
+        from mission.core import MissionContext
+        from mission.skills import TagObserver, SearchCargo, ApproachCargo, AlignCargo, PickupCargo
+        from mission.supervisor import MissionStage, MissionSupervisor
+
+        observer = TagObserver(self._cam_handler, {0: 27.0, 1: 10.0})
+        stages = [
+            MissionStage("search", SearchCargo(self._dog, observer), 25, 30),
+            MissionStage("approach", ApproachCargo(self._dog, observer), 90, 60),
+            MissionStage("align", AlignCargo(self._dog, observer), 25, 30),
+            MissionStage("pickup", PickupCargo(self._dog, observer), 15, 1),
+        ]
+        result = MissionSupervisor(stages, self._logger, self._dog).run(MissionContext())
+        self._logger.info("Mission: %s (%s)", result.status.value, result.reason)
 
     def _run_dog_command(self, expression : str):
         """Вызывает публичный метод XGO_DOG с аргументами-литералами."""

@@ -130,6 +130,9 @@ docker-compose logs -f telemetry_bridge
 
 На компьютере ROS 2 и Gazebo работают в одном контейнере `simdog`.
 После `docker compose run --rm simdog` запустите в контейнере `./start.sh`.
+Для калибровки с закреплённым корпусом используйте `./start.sh static`.
+Сцепление лап с настилом регулируется параметром `coefficient` в
+`.host/docker/traction.yaml`; после изменения перезапустите `./start.sh`.
 В другом терминале этого контейнера проверьте приём:
 
 ```bash

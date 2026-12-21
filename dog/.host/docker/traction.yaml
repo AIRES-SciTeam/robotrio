@@ -1,0 +1,2 @@
+# Foot-to-deck friction. 1.0 matches the usual SDF default; tune experimentally.
+coefficient: 1.0

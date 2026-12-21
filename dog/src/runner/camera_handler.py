@@ -315,6 +315,16 @@ class CameraHandler:
         """
         with self._frame_lock:
             return self._frame
+
+    def get_frame_snapshot(self):
+        """Возвращает копию кадра и возраст кадра в секундах."""
+        with self._frame_lock:
+            frame = None if self._frame is None else self._frame.copy()
+            received_at = self._received_at
+        if received_at is None:
+            return None, None
+        now = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        return frame, max(0.0, (now - received_at) / 1e9)
     # endregion
 
     # region Детекция тегов

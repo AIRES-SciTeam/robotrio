@@ -15,6 +15,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 import yaml
 
+from motor_quantizer import MotorQuantizer
+
 
 MODEL_DIR = Path("/robotrio/models/xgo-lite3")
 MOTOR_IDS = ("11", "12", "13", "21", "22", "23", "31", "32", "33", "41", "42", "43", "51", "52", "53")
@@ -63,6 +65,8 @@ def load_mapping(mapping_file, model_sdf):
         raise ValueError("model SDF has no named model")
     joints = {}
     for joint in model.findall("joint"):
+        if joint.get("type") == "fixed":
+            continue
         name = joint.get("name")
         lower = finite_number(float(joint.findtext("axis/limit/lower")), f"{name} lower limit")
         upper = finite_number(float(joint.findtext("axis/limit/upper")), f"{name} upper limit")
@@ -119,7 +123,7 @@ def load_mapping(mapping_file, model_sdf):
     return model.get("name"), motors, joints, pending, endpoint_mismatches
 
 
-def commands_from_joint_state(message, motors, limits):
+def commands_from_joint_state(message, motors, limits, quantizer=None):
     if len(message.name) != len(message.position) or len(set(message.name)) != len(message.name):
         raise ValueError("JointState names and positions differ or names repeat")
     positions = dict(zip(message.name, message.position))
@@ -127,20 +131,27 @@ def commands_from_joint_state(message, motors, limits):
     if set(positions) != expected:
         raise ValueError("JointState must contain exactly the configured motor names")
 
-    commands = {}
+    motor_degrees = {}
     for motor_id, motor in motors.items():
         raw_rad = finite_number(positions[f"motor_{motor_id}"], f"motor {motor_id} position")
         raw_deg = math.degrees(raw_rad)
         if not motor.minimum <= raw_deg <= motor.maximum:
             raise ValueError(f"motor {motor_id} reading {raw_deg:.2f} deg is outside [{motor.minimum}, {motor.maximum}]")
+        motor_degrees[motor_id] = raw_deg
+
+    mapped_degrees = quantizer.preview(motor_degrees) if quantizer else motor_degrees
+    commands = {}
+    for motor_id, motor in motors.items():
         for target in motor.targets:
             if not target.calibrated:
                 continue
-            position = target.position(raw_deg)
+            position = target.position(mapped_degrees[motor_id])
             lower, upper = limits[target.joint]
             if not math.isfinite(position) or not lower <= position <= upper:
                 raise ValueError(f"{target.joint} target {position:.4f} is outside [{lower}, {upper}]")
             commands[target.joint] = position
+    if quantizer:
+        quantizer.commit(mapped_degrees)
     return commands
 
 
@@ -170,6 +181,7 @@ class JointReceiver(Node):
                 self.gz_publishers[target.joint] = publisher
 
         self.pending = pending
+        self.quantizer = MotorQuantizer()
         self.last_stamp = None
         self.last_received = None
         self.timed_out = False
@@ -213,7 +225,7 @@ class JointReceiver(Node):
                     return
 
         try:
-            commands = commands_from_joint_state(message, self.motors, self.limits)
+            commands = commands_from_joint_state(message, self.motors, self.limits, self.quantizer)
         except ValueError as error:
             self.get_logger().warning(str(error))
             return

@@ -1,25 +1,15 @@
-"""Карта меток и локализация робота и груза в координатах отдельных зон.
-
-У каждой зоны свои начало координат и оси. Pose2D описывает плоское
-преобразование parent -> child: x/y в мм, yaw в радианах. Относительные
-позы тегов в системе камеры должны быть подготовлены модулем зрения;
-WorldModel преобразует их в позы объектов внутри зоны.
-Время наблюдения задаётся по time.monotonic().
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, Mapping
 import math
 import time
 
+import numpy as np
+from pupil_apriltags import Detection
+
 
 TagId = str  # Например, "tag36h11:10".
-
-
-def _wrap_angle(angle: float) -> float:
-    return math.atan2(math.sin(angle), math.cos(angle))
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,24 +18,20 @@ class Pose2D:
     y_mm: float
     yaw_rad: float
 
-    def compose(self, other: Pose2D) -> Pose2D:
-        """Составляет преобразования parent -> self и self -> other."""
-        cosine = math.cos(self.yaw_rad)
-        sine = math.sin(self.yaw_rad)
+    @staticmethod
+    def average(estimations: Iterable[Pose2D]) -> Pose2D:
+        poses = list(estimations)
+        if not poses:
+            raise ValueError("Cannot average an empty list of poses")
+        sine = sum(math.sin(pose.yaw_rad) for pose in poses)
+        cosine = sum(math.cos(pose.yaw_rad) for pose in poses)
+        if math.hypot(sine, cosine) < 1e-9:
+            raise ValueError("Pose headings cancel each other")
+        n = len(poses)
         return Pose2D(
-            self.x_mm + cosine * other.x_mm - sine * other.y_mm,
-            self.y_mm + sine * other.x_mm + cosine * other.y_mm,
-            _wrap_angle(self.yaw_rad + other.yaw_rad),
-        )
-
-    def inverse(self) -> Pose2D:
-        """Возвращает обратное преобразование child -> parent."""
-        cosine = math.cos(self.yaw_rad)
-        sine = math.sin(self.yaw_rad)
-        return Pose2D(
-            -cosine * self.x_mm - sine * self.y_mm,
-            sine * self.x_mm - cosine * self.y_mm,
-            _wrap_angle(-self.yaw_rad),
+            sum(pose.x_mm for pose in poses) / n,
+            sum(pose.y_mm for pose in poses) / n,
+            math.atan2(sine, cosine),
         )
 
 
@@ -75,12 +61,16 @@ class Landmark:
 @dataclass(frozen=True, slots=True)
 class CargoTag:
     tag_id: TagId
-    pose_in_cargo: Pose2D
     size_mm: float
 
 
 class WorldModel:
-    """Обновляет локальные позы по известным меткам и хранит их свежесть."""
+    """Локализует робота и груз по детекциям одного кадра.
+
+    Для Landmark.pose задано положение центра вертикального тега в зоне.
+    Его yaw указывает направление наружной нормали тега. CargoTag описывает
+    тег, положение которого считается положением груза. Все размеры в мм.
+    """
 
     def __init__(
         self,
@@ -89,7 +79,6 @@ class WorldModel:
         *,
         camera_in_robot: Pose2D = Pose2D(0, 0, 0),
     ) -> None:
-        # T_robot_camera: положение оптического центра камеры относительно корпуса.
         self.camera_in_robot = camera_in_robot
         self.landmarks: dict[TagId, Landmark] = {}
         for landmark in landmarks:
@@ -109,69 +98,144 @@ class WorldModel:
 
         self.robot_pose: PoseEstimate | None = None
         self.cargo_pose: PoseEstimate | None = None
+        self.tag_sizes_mm = {
+            **{tag_id: tag.size_mm for tag_id, tag in self.landmarks.items()},
+            **{tag_id: tag.size_mm for tag_id, tag in self.cargo_tags.items()},
+        }
 
     @property
     def current_zone(self) -> str | None:
         return None if self.robot_pose is None else self.robot_pose.zone
 
-    def get_landmark(self, tag_id: TagId) -> Landmark | None:
-        return self.landmarks.get(tag_id)
-
-    def landmarks_in_zone(self, zone: str) -> list[Landmark]:
-        return [landmark for landmark in self.landmarks.values() if landmark.zone == zone]
-
-    def update_robot_pose(self, pose: Pose2D, zone: str, observed_at: float) -> bool:
-        """Принимает готовую оценку, например от одометрии."""
-        if self.robot_pose is not None and observed_at < self.robot_pose.observed_at:
+    def update_from_camera(self, camera, *, max_frame_age_s: float = 0.5) -> bool:
+        """Берёт один свежий кадр и обновляет модель по всем известным тегам."""
+        if max_frame_age_s < 0:
+            raise ValueError("max_frame_age_s must be non-negative")
+        frame, age_s = camera.get_frame_snapshot()
+        if frame is None or age_s is None or age_s > max_frame_age_s:
             return False
-        self.robot_pose = PoseEstimate(pose, zone, observed_at)
-        return True
+        detections = camera.get_poses(self.tag_sizes_mm, frame=frame)
+        return self.update(detections, time.monotonic() - age_s)
 
-    def update_robot_from_tag(
-        self, tag_id: TagId, tag_in_camera: Pose2D, observed_at: float
-    ) -> bool:
-        """Вычисляет T_zone_robot по позе неподвижного тега T_camera_tag."""
-        landmark = self.landmarks.get(tag_id)
-        if landmark is None:
-            return False
-        robot_in_zone = (
-            landmark.pose.compose(tag_in_camera.inverse())
-            .compose(self.camera_in_robot.inverse())
-        )
-        return self.update_robot_pose(robot_in_zone, landmark.zone, observed_at)
-
-    def update_cargo_pose(self, pose: Pose2D, zone: str, observed_at: float) -> bool:
-        if self.cargo_pose is not None and observed_at < self.cargo_pose.observed_at:
-            return False
-        self.cargo_pose = PoseEstimate(pose, zone, observed_at)
-        return True
-
-    def update_cargo_from_tag(
+    def update(
         self,
-        tag_id: TagId,
-        tag_in_camera: Pose2D,
-        observed_at: float,
-        *,
-        max_robot_age_s: float = 0.5,
+        detections: Mapping[TagId, Detection],
+        received_at: float,
     ) -> bool:
-        """Вычисляет позу груза по его тегу и свежей позе робота."""
-        cargo_tag = self.cargo_tags.get(tag_id)
-        robot = self.get_robot_pose(max_robot_age_s, now=observed_at)
-        if cargo_tag is None or robot is None:
+        """Выбирает зону по числу меток и усредняет оценки в её координатах.
+
+        При равенстве голосов сохраняет прошлую зону, если она среди лидеров.
+        Без однозначной зоны не меняет модель. Возвращает True при обновлении
+        позы робота. Детекции должны относиться к одному и тому же кадру;
+        pose_t ожидается в мм, как после CameraHandler.get_poses().
+        """
+        robot_by_zone: dict[str, list[Pose2D]] = {}
+        cargo_detections: list[tuple[np.ndarray, np.ndarray]] = []
+        for tag_id, detection in detections.items():
+            transform = _detection_transform(detection)
+            if transform is None:
+                continue
+            rotation, translation = transform
+            landmark = self.landmarks.get(tag_id)
+            if landmark is not None:
+                pose = self._robot_pose_from_landmark(landmark, rotation, translation)
+                robot_by_zone.setdefault(landmark.zone, []).append(pose)
+            elif tag_id in self.cargo_tags:
+                cargo_detections.append((rotation, translation))
+
+        if not robot_by_zone:
             return False
-        cargo_in_zone = (
-            robot.pose.compose(self.camera_in_robot)
-            .compose(tag_in_camera)
-            .compose(cargo_tag.pose_in_cargo.inverse())
+        highest = max(len(poses) for poses in robot_by_zone.values())
+        leaders = [zone for zone, poses in robot_by_zone.items() if len(poses) == highest]
+        zone = self.current_zone if self.current_zone in leaders else None
+        if zone is None:
+            if len(leaders) != 1:
+                return False
+            zone = leaders[0]
+
+        try:
+            robot_pose = Pose2D.average(robot_by_zone[zone])
+        except ValueError:
+            return False
+        if self.robot_pose is not None and received_at < self.robot_pose.observed_at:
+            return False
+        self.robot_pose = PoseEstimate(robot_pose, zone, received_at)
+
+        cargo_poses = [
+            self._cargo_pose_from_detection(robot_pose, rotation, translation)
+            for rotation, translation in cargo_detections
+        ]
+        if cargo_poses and (self.cargo_pose is None or received_at >= self.cargo_pose.observed_at):
+            try:
+                self.cargo_pose = PoseEstimate(Pose2D.average(cargo_poses), zone, received_at)
+            except ValueError:
+                pass
+        return True
+
+    def _robot_pose_from_landmark(
+        self, landmark: Landmark, rotation: np.ndarray, translation: np.ndarray
+    ) -> Pose2D:
+        # T_zone_camera = T_zone_tag * inverse(T_camera_tag).
+        zone_tag_rotation = _tag_rotation(landmark.pose.yaw_rad)
+        zone_camera_rotation = zone_tag_rotation @ rotation.T
+        zone_camera_position = (
+            np.array([landmark.pose.x_mm, landmark.pose.y_mm, 0.0])
+            - zone_camera_rotation @ translation
         )
-        return self.update_cargo_pose(cargo_in_zone, robot.zone, observed_at)
+        robot_camera_rotation = _robot_camera_rotation(self.camera_in_robot.yaw_rad)
+        zone_robot_rotation = zone_camera_rotation @ robot_camera_rotation.T
+        zone_robot_position = zone_camera_position - zone_robot_rotation @ np.array(
+            [self.camera_in_robot.x_mm, self.camera_in_robot.y_mm, 0.0]
+        )
+        return Pose2D(
+            float(zone_robot_position[0]), float(zone_robot_position[1]),
+            math.atan2(zone_robot_rotation[1, 0], zone_robot_rotation[0, 0]),
+        )
 
-    def get_robot_pose(self, max_age_s: float, *, now: float | None = None) -> PoseEstimate | None:
-        if self.robot_pose is not None and self.robot_pose.is_fresh(max_age_s, now=now):
-            return self.robot_pose
-        return None
+    def _cargo_pose_from_detection(
+        self, robot_pose: Pose2D, rotation: np.ndarray, translation: np.ndarray
+    ) -> Pose2D:
+        zone_robot_rotation = _rotation_z(robot_pose.yaw_rad)
+        robot_camera_rotation = _robot_camera_rotation(self.camera_in_robot.yaw_rad)
+        zone_camera_rotation = zone_robot_rotation @ robot_camera_rotation
+        zone_camera_position = (
+            np.array([robot_pose.x_mm, robot_pose.y_mm, 0.0])
+            + zone_robot_rotation @ np.array(
+                [self.camera_in_robot.x_mm, self.camera_in_robot.y_mm, 0.0]
+            )
+        )
+        zone_tag_rotation = zone_camera_rotation @ rotation
+        zone_tag_position = zone_camera_position + zone_camera_rotation @ translation
+        normal = zone_tag_rotation[:, 2]
+        return Pose2D(
+            float(zone_tag_position[0]), float(zone_tag_position[1]),
+            math.atan2(float(normal[1]), float(normal[0])),
+        )
 
-    def get_cargo_pose(self, max_age_s: float, *, now: float | None = None) -> PoseEstimate | None:
-        if self.cargo_pose is not None and self.cargo_pose.is_fresh(max_age_s, now=now):
-            return self.cargo_pose
+
+def _detection_transform(detection: Detection) -> tuple[np.ndarray, np.ndarray] | None:
+    if detection.pose_R is None or detection.pose_t is None:
         return None
+    rotation = np.asarray(detection.pose_R, dtype=float)
+    translation = np.asarray(detection.pose_t, dtype=float).reshape(-1)
+    if (rotation.shape != (3, 3) or translation.shape != (3,)
+            or not np.isfinite(rotation).all() or not np.isfinite(translation).all()
+            or translation[2] <= 0):
+        return None
+    return rotation, translation
+
+
+def _rotation_z(yaw: float) -> np.ndarray:
+    cosine, sine = math.cos(yaw), math.sin(yaw)
+    return np.array([[cosine, -sine, 0], [sine, cosine, 0], [0, 0, 1]])
+
+
+def _tag_rotation(yaw: float) -> np.ndarray:
+    # Оси тега: X вправо на изображении, Y вниз, Z наружу из плоскости тега.
+    cosine, sine = math.cos(yaw), math.sin(yaw)
+    return np.array([[sine, 0, cosine], [-cosine, 0, sine], [0, -1, 0]])
+
+
+def _robot_camera_rotation(yaw: float) -> np.ndarray:
+    # Оси камеры: X вправо, Y вниз, Z вперёд относительно корпуса робота.
+    return _rotation_z(yaw) @ _tag_rotation(0)

@@ -144,6 +144,9 @@ class CameraHandler:
     - log_level: Минимальный уровень сообщений логгера.
     - camera_params: Параметры калибровки (fx, fy, cx, cy) в пикселях.
     - stream_port: Порт HTTP-трансляции.
+    - stream_interval: Пауза между публикациями кадров в секундах.
+    - stream_tag_sizes_mm: Размеры тегов {"family:id": мм}, для которых в
+        трансляции показываются координаты центра относительно камеры.
 
     Пояснения:
     Камера и трансляция запускаются при создании объекта.
@@ -159,7 +162,9 @@ class CameraHandler:
         record : bool = False,
         log_level : str = "info",
         camera_params : Tuple[float, float, float, float] = (794.46859366, 793.68863406, 631.52134703, 337.94348282),
-        stream_port : int = 1265
+        stream_port : int = 1265,
+        stream_interval : float = 0.05,
+        stream_tag_sizes_mm : Dict[str, float] | None = None,
     ):
         """
         Настраивает камеру, детекторы и статистику, затем запускает обработку.
@@ -168,6 +173,9 @@ class CameraHandler:
         self._logger.info("Initializing")
 
         self.stream_port = stream_port
+        if not isinstance(stream_interval, (int, float)) or not math.isfinite(stream_interval) or stream_interval <= 0:
+            raise ValueError(f"Invalid stream interval: {stream_interval!r}")
+        self._stream_interval = stream_interval
 
         self._dir = None
         if save_to is not None:
@@ -180,6 +188,13 @@ class CameraHandler:
         self._frame = None
         self._frame_lock = threading.Lock()
         self._detector_lock = threading.Lock()
+        self._stream_tag_sizes_mm = dict(stream_tag_sizes_mm or {})
+        for tag, size in self._stream_tag_sizes_mm.items():
+            if not isinstance(tag, str) or ":" not in tag:
+                raise ValueError(f"Invalid stream tag ID: {tag!r}")
+            if not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0:
+                raise ValueError(f"Invalid stream tag size for {tag}: {size!r}")
+        self._stream_pose_families = {tag.split(":", 1)[0] for tag in self._stream_tag_sizes_mm}
 
         logger_fabric.redirect_logging("picamera2", self._logger)
         logger_fabric.redirect_logging("pupil_apriltags", self._logger)
@@ -436,7 +451,7 @@ class CameraHandler:
     def _publish_frames(self):
         """
         Публикует JPEG-кадры для HTTP-трансляции до установки _stream_stop.
-        Обводит все найденные теги настроенных семейств без оценки позы.
+        Обводит все найденные теги и показывает координаты для тегов с заданным размером.
         Разметка наносится на копию кадра и не меняет запись энкодера.
         """
         try:
@@ -448,7 +463,15 @@ class CameraHandler:
                     detections = []
                     for family, detector in self._detectors.items():
                         with self._detector_lock:
-                            family_detections = detector.detect(frame_gray)
+                            if family in self._stream_pose_families:
+                                family_detections = detector.detect(
+                                    frame_gray,
+                                    estimate_tag_pose=True,
+                                    camera_params=self._camera_params,
+                                    tag_size=1.0,
+                                )
+                            else:
+                                family_detections = detector.detect(frame_gray)
                         detections.extend(
                             (f"{family}:{detection.tag_id}", detection)
                             for detection in family_detections
@@ -462,12 +485,27 @@ class CameraHandler:
                             frame, tag, center,
                             cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 255, 0), 2
                         )
+                        size = self._stream_tag_sizes_mm.get(tag)
+                        if size is not None and detection.pose_t is not None:
+                            position = np.asarray(detection.pose_t, dtype=float).reshape(-1)
+                            if position.shape == (3,) and np.isfinite(position).all():
+                                x_mm, y_mm, z_mm = position * size
+                                label = f"X={x_mm:.1f} Y={y_mm:.1f} Z={z_mm:.1f} mm"
+                                (label_width, label_height), _ = cv2.getTextSize(
+                                    label, cv2.FONT_HERSHEY_SIMPLEX, .5, 1,
+                                )
+                                label_x = min(max(center[0], 0), max(0, frame.shape[1] - label_width - 2))
+                                label_y = min(max(center[1] + 24, label_height + 2), frame.shape[0] - 8)
+                                cv2.putText(
+                                    frame, label, (label_x, label_y),
+                                    cv2.FONT_HERSHEY_SIMPLEX, .5, (0, 255, 0), 1,
+                                )
                     ok, jpeg = cv2.imencode(".jpg", frame)
                     if ok:
                         self._stream_frames.publish(jpeg.tobytes())
                     else:
                         self._logger.warning("Failed to encode stream frame")
-                self._stream_stop.wait(0.1)
+                self._stream_stop.wait(self._stream_interval)
         except Exception:
             self._logger.exception("Camera stream failed")
         finally:

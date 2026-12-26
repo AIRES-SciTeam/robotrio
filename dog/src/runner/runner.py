@@ -123,6 +123,11 @@ class Runner:
     # endregion
 
     # region Терминал и команды
+    def _prompt(self):
+        battery = self._telemetry.battery if self._telemetry is not None else None
+        charge = "?" if battery is None else f"{battery}%"
+        return [("class:prompt", f"runner [{charge}] > ")]
+
     def run_terminal(self, main_logger : logging.Logger):
         """
         Принимает команды с историей и завершает ресурсы при выходе.
@@ -136,8 +141,10 @@ class Runner:
             return
         try:
             session = PromptSession(
+                message=self._prompt,
                 history=FileHistory("/home/pi/robotrio/logs/.runner_history"),
                 style=Style.from_dict({"prompt": "ansicyan bold"}),
+                refresh_interval=0.5,
             )
             with StdoutProxy(raw=True) as output:
                 handlers = [
@@ -151,7 +158,7 @@ class Runner:
                         handler.setStream(output)
                     while True:
                         try:
-                            command = session.prompt([("class:prompt", "runner > ")]).strip()
+                            command = session.prompt().strip()
                         except KeyboardInterrupt:
                             continue
                         except EOFError:
@@ -203,7 +210,7 @@ class Runner:
                 "  - help -- show help\n"
                 "  - shot -- take a camera snapshot\n"
                 "  - run <name> -- run a Python test file\n"
-                "  - mission pickup -- run search, approach and pickup\n"
+                "  - mission -- run mission\n"
                 "  - dog <method>(<args>) -- call an XGO_DOG API method\n"
                 "  - stop -- exit the program"
             )
@@ -223,7 +230,7 @@ class Runner:
             self._logger.error("Unknown command: %s", name)
         return True
 
-    def _run_pickup_mission(self):
+    def _run_mission(self):
         from mission.core import MissionContext
         from mission.skills import TagObserver, SearchCargo, ApproachCargo, AlignCargo, PickupCargo
         from mission.supervisor import MissionStage, MissionSupervisor

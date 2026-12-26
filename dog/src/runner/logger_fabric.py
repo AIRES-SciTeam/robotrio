@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime
 
 
+# region Логгер
 class Logger(logging.Logger):
     """
     Кастомизация классического logging.Logger.
@@ -12,7 +13,9 @@ class Logger(logging.Logger):
     """
     def trace(self, msg, *args, **kwargs):
         self.log(5, msg, *args, **kwargs)
+# endregion
 
+# region Хэндлер
 class Handler(logging.Handler):
     """
     Кастомизация классического logging.Handler
@@ -27,7 +30,9 @@ class Handler(logging.Handler):
     def emit(self, record):
         if self.target.isEnabledFor(record.levelno):
             self.target.handle(record)
+# endregion
 
+# region Форматтер
 class ColorLevelFormatter(logging.Formatter):
     """Подсвечивает уровень в терминале, не меняя запись для файловых логов."""
     _colors = {
@@ -48,7 +53,10 @@ class ColorLevelFormatter(logging.Formatter):
             return super().format(record)
         finally:
             record.levelname = levelname
+# endregion
 
+
+# region Фабрика
 class LoggerFabric:
     """
     Модуль, создающий и кэширующий логгеры Logger.
@@ -182,3 +190,4 @@ class LoggerFabric:
         source.addHandler(Handler(target))
         source.setLevel(target.getEffectiveLevel())
         source.propagate = False
+# endregion

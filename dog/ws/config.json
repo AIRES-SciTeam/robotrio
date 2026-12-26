@@ -20,7 +20,12 @@
             "apriltags_families": ["tag36h11", "tag25h9"],
             "save_to": "/home/pi/robotrio/logs/captures",
             "record": false,
-            "stream_port": 1265
+            "stream_port": 1265,
+            "stream_interval": 0.05,
+            "stream_tag_sizes_mm": {
+                "tag36h11:0": 27.0,
+                "tag36h11:1": 10.0
+            }
         }
     }
 }

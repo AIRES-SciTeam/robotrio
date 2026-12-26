@@ -69,6 +69,12 @@ class Telemetry:
         self._bridge_thread.start()
         self._logger.info("Initialized")
 
+    @property
+    def battery(self):
+        """Последний заряд из фонового опроса или None до первого чтения."""
+        with self._telemetry_ready:
+            return self._telemetry["battery"]
+
     def stop(self):
         if self._stop_event.is_set():
             self._log_warning("Is already stopped")

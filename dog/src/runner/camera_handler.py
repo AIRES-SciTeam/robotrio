@@ -9,9 +9,25 @@ from picamera2.encoders import H264Encoder
 from pupil_apriltags import Detection, Detector
 import numpy as np
 import cv2
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    Image = ImageDraw = ImageFont = None
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from .logger_fabric import LoggerFabric, Handler
+
+_CYRILLIC = dict(zip(
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+    ("a", "b", "v", "g", "d", "e", "yo", "zh", "z", "i", "y", "k", "l", "m",
+     "n", "o", "p", "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch",
+     "", "y", "", "e", "yu", "ya"),
+))
+
+
+def _ascii_phase(phase: str) -> str:
+    return "".join(_CYRILLIC.get(char.lower(), char) if ord(char) > 127 else char
+                   for char in phase).encode("ascii", "replace").decode("ascii")
 
 
 # region Буфер трансляции
@@ -147,6 +163,8 @@ class CameraHandler:
     - stream_interval: Пауза между публикациями кадров в секундах.
     - stream_tag_sizes_mm: Размеры тегов {"family:id": мм}, для которых в
         трансляции показываются координаты центра относительно камеры.
+    - set_mission_view: Подпись текущей фазы и целевая точка в координатах
+        камеры; точка рисуется голубым кругом радиусом 10 пикселей.
 
     Пояснения:
     Камера и трансляция запускаются при создании объекта.
@@ -188,6 +206,17 @@ class CameraHandler:
         self._frame = None
         self._frame_lock = threading.Lock()
         self._detector_lock = threading.Lock()
+        self._mission_view_lock = threading.Lock()
+        self._mission_phase = None
+        self._mission_target_mm = None
+        self._mission_font = None
+        if ImageFont is not None:
+            try:
+                self._mission_font = ImageFont.truetype(
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 22
+                )
+            except OSError:
+                self._mission_font = None
         self._stream_tag_sizes_mm = dict(stream_tag_sizes_mm or {})
         for tag, size in self._stream_tag_sizes_mm.items():
             if not isinstance(tag, str) or ":" not in tag:
@@ -343,6 +372,18 @@ class CameraHandler:
     # endregion
 
     # region Детекция тегов
+    def set_mission_view(self, phase: str | None, target_camera_mm=None):
+        """Обновляет подпись и цель в координатах камеры (X, Y, Z), мм."""
+        target = None
+        if target_camera_mm is not None:
+            target = np.asarray(target_camera_mm, dtype=float).reshape(-1)
+            if target.shape != (3,) or not np.isfinite(target).all() or target[2] <= 0:
+                raise ValueError("target_camera_mm must contain finite X, Y, positive Z")
+            target = tuple(float(value) for value in target)
+        with self._mission_view_lock:
+            self._mission_phase = phase
+            self._mission_target_mm = target
+
     def get_poses(
         self,
         tags : Dict[str, float], # "["family1:tag1" : size1, ..., "familyN:tagN" : sizeN]", size : mm
@@ -360,13 +401,18 @@ class CameraHandler:
         Словарь {"family:id": Detection}, где pose_t выражен в мм.
         Без кадра возвращает пустой словарь; неизвестные семейства пропускает с записью в лог.
         """
+        return {tag: detections[-1] for tag, detections in
+                self.get_all_poses(tags, frame=frame).items()}
+
+    def get_all_poses(self, tags: Dict[str, float], *, frame=None):
+        """Возвращает все вхождения каждого тега, не теряя повторные ID."""
         if frame is None:
             with self._frame_lock:
                 frame = self._frame
         if frame is None:
             return {}
         frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        tag_detections = dict()
+        tag_detections = {}
         families = {tag.split(":")[0] for tag in tags}
         for family in families:
             if family not in self._detectors:
@@ -386,7 +432,7 @@ class CameraHandler:
                 detection.pose_t *= size
                 if detection.pose_err is not None:
                     detection.pose_err *= size ** 2
-                tag_detections[tag] = detection
+                tag_detections.setdefault(tag, []).append(detection)
         return tag_detections
     # endregion
 
@@ -451,64 +497,102 @@ class CameraHandler:
     def _publish_frames(self):
         """
         Публикует JPEG-кадры для HTTP-трансляции до установки _stream_stop.
-        Обводит все найденные теги и показывает координаты для тегов с заданным размером.
+        Обводит все найденные теги, выделяет их нижнюю сторону красным и
+        показывает координаты для тегов с заданным размером.
         Разметка наносится на копию кадра и не меняет запись энкодера.
         """
+        consecutive_errors = 0
         try:
             while not self._stream_stop.is_set():
-                frame = self.get_frame()
-                if frame is not None:
-                    frame = frame.copy()
-                    frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                    detections = []
-                    for family, detector in self._detectors.items():
-                        with self._detector_lock:
-                            if family in self._stream_pose_families:
-                                family_detections = detector.detect(
-                                    frame_gray,
-                                    estimate_tag_pose=True,
-                                    camera_params=self._camera_params,
-                                    tag_size=1.0,
-                                )
-                            else:
-                                family_detections = detector.detect(frame_gray)
-                        detections.extend(
-                            (f"{family}:{detection.tag_id}", detection)
-                            for detection in family_detections
+                try:
+                    self._publish_frame()
+                    if consecutive_errors:
+                        self._logger.info(
+                            "Camera stream recovered after %d failed frames", consecutive_errors
                         )
-                    for tag, detection in detections:
-                        corners = np.rint(detection.corners).astype(np.int32)
-                        center = tuple(np.rint(detection.center).astype(int))
-                        cv2.polylines(frame, [corners], True, (0, 255, 0), 2)
-                        cv2.circle(frame, center, 4, (0, 0, 255), -1)
-                        cv2.putText(
-                            frame, tag, center,
-                            cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 255, 0), 2
+                        consecutive_errors = 0
+                except Exception:
+                    consecutive_errors += 1
+                    if consecutive_errors == 1 or consecutive_errors % 100 == 0:
+                        self._logger.exception(
+                            "Failed to process stream frame (%d consecutive errors); retrying",
+                            consecutive_errors,
                         )
-                        size = self._stream_tag_sizes_mm.get(tag)
-                        if size is not None and detection.pose_t is not None:
-                            position = np.asarray(detection.pose_t, dtype=float).reshape(-1)
-                            if position.shape == (3,) and np.isfinite(position).all():
-                                x_mm, y_mm, z_mm = position * size
-                                label = f"X={x_mm:.1f} Y={y_mm:.1f} Z={z_mm:.1f} mm"
-                                (label_width, label_height), _ = cv2.getTextSize(
-                                    label, cv2.FONT_HERSHEY_SIMPLEX, .5, 1,
-                                )
-                                label_x = min(max(center[0], 0), max(0, frame.shape[1] - label_width - 2))
-                                label_y = min(max(center[1] + 24, label_height + 2), frame.shape[0] - 8)
-                                cv2.putText(
-                                    frame, label, (label_x, label_y),
-                                    cv2.FONT_HERSHEY_SIMPLEX, .5, (0, 255, 0), 1,
-                                )
-                    ok, jpeg = cv2.imencode(".jpg", frame)
-                    if ok:
-                        self._stream_frames.publish(jpeg.tobytes())
-                    else:
-                        self._logger.warning("Failed to encode stream frame")
                 self._stream_stop.wait(self._stream_interval)
-        except Exception:
-            self._logger.exception("Camera stream failed")
         finally:
             self._stream_frames.close()
+
+    def _publish_frame(self):
+        """Обрабатывает и публикует один кадр, если он уже получен с камеры."""
+        frame = self.get_frame()
+        if frame is None:
+            return
+        frame = frame.copy()
+        frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        detections = []
+        for family, detector in self._detectors.items():
+            with self._detector_lock:
+                if family in self._stream_pose_families:
+                    family_detections = detector.detect(
+                        frame_gray,
+                        estimate_tag_pose=True,
+                        camera_params=self._camera_params,
+                        tag_size=1.0,
+                    )
+                else:
+                    family_detections = detector.detect(frame_gray)
+            detections.extend(
+                (f"{family}:{detection.tag_id}", detection)
+                for detection in family_detections
+            )
+        for tag, detection in detections:
+            corners = np.rint(detection.corners).astype(np.int32)
+            center = tuple(np.rint(detection.center).astype(int))
+            cv2.polylines(frame, [corners], True, (0, 255, 0), 2)
+            # У AprilTag углы 0 и 1 образуют нижнюю сторону самого тега.
+            cv2.line(frame, tuple(corners[0]), tuple(corners[1]), (0, 0, 255), 4)
+            cv2.circle(frame, center, 4, (0, 0, 255), -1)
+            cv2.putText(
+                frame, tag, center,
+                cv2.FONT_HERSHEY_SIMPLEX, .7, (0, 255, 0), 2
+            )
+            size = self._stream_tag_sizes_mm.get(tag)
+            if size is not None and detection.pose_t is not None:
+                position = np.asarray(detection.pose_t, dtype=float).reshape(-1)
+                if position.shape == (3,) and np.isfinite(position).all():
+                    x_mm, y_mm, z_mm = position * size
+                    label = f"X={x_mm:.1f} Y={y_mm:.1f} Z={z_mm:.1f} mm"
+                    (label_width, label_height), _ = cv2.getTextSize(
+                        label, cv2.FONT_HERSHEY_SIMPLEX, .5, 1,
+                    )
+                    label_x = min(max(center[0], 0), max(0, frame.shape[1] - label_width - 2))
+                    label_y = min(max(center[1] + 24, label_height + 2), frame.shape[0] - 8)
+                    cv2.putText(
+                        frame, label, (label_x, label_y),
+                        cv2.FONT_HERSHEY_SIMPLEX, .5, (0, 255, 0), 1,
+                    )
+        with self._mission_view_lock:
+            phase = self._mission_phase
+            target = self._mission_target_mm
+        if phase:
+            if Image is not None and self._mission_font is not None:
+                image = Image.fromarray(frame)
+                ImageDraw.Draw(image).text((16, 8), phase, fill=(255, 255, 0),
+                                          font=self._mission_font, stroke_width=2,
+                                          stroke_fill=(0, 0, 0))
+                frame = np.asarray(image).copy()
+            else:
+                cv2.putText(frame, _ascii_phase(phase),
+                            (16, 32), cv2.FONT_HERSHEY_SIMPLEX, .7, (255, 255, 0), 2)
+        if target is not None:
+            x_mm, y_mm, z_mm = target
+            fx, fy, cx, cy = self._camera_params
+            pixel = (round(fx * x_mm / z_mm + cx), round(fy * y_mm / z_mm + cy))
+            cv2.circle(frame, pixel, 10, (255, 255, 0), -1)
+        ok, jpeg = cv2.imencode(".jpg", frame)
+        if ok:
+            self._stream_frames.publish(jpeg.tobytes())
+        else:
+            self._logger.warning("Failed to encode stream frame")
     # endregion
 # endregion

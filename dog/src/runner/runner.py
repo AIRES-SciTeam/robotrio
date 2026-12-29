@@ -10,6 +10,7 @@ from xgolib import XGO_DOG
 
 from .logger_fabric import LoggerFabric, logging
 from .camera_handler import CameraHandler
+from .stderr_filter import filter_apriltag_stderr
 from .telemetry import Telemetry
 
 
@@ -61,6 +62,7 @@ class Runner:
         telemetry_params : Dict[str, Any] | None = None,
     ):
         self._logger = logger_fabric.get_logger(f"{type(self).__name__}")
+        self._mission_logger = logger_fabric.get_logger("mission", "debug")
         self._cam_handler = None
         self._dog = None
         self._telemetry = None
@@ -146,7 +148,7 @@ class Runner:
                 style=Style.from_dict({"prompt": "ansicyan bold"}),
                 refresh_interval=0.5,
             )
-            with StdoutProxy(raw=True) as output:
+            with StdoutProxy(raw=True) as output, filter_apriltag_stderr(output):
                 handlers = [
                     handler for handler in main_logger.handlers
                     if isinstance(handler, logging.StreamHandler)
@@ -210,7 +212,8 @@ class Runner:
                 "  - help -- show help\n"
                 "  - shot -- take a camera snapshot\n"
                 "  - run <name> -- run a Python test file\n"
-                "  - mission -- run mission\n"
+                "  - mission <run|search|step|align|pickup|turn|unload> -- run mission or one skill\n"
+                "  - mission run --skip-cargo-approach -- skip approach at 70–100 mm, cargo right of camera\n"
                 "  - dog <method>(<args>) -- call an XGO_DOG API method\n"
                 "  - stop -- exit the program"
             )
@@ -222,28 +225,68 @@ class Runner:
             else:
                 self._run(args[0])
         elif name == "mission":
-            if args != ["pickup"]:
-                self._logger.error("Usage: mission pickup")
+            skip_cargo_approach = args == ["run", "--skip-cargo-approach"]
+            if not skip_cargo_approach and (len(args) != 1 or args[0] not in {
+                "run", "search", "step", "align", "pickup", "turn", "unload"
+            }):
+                self._logger.error("Usage: mission <run|search|step|align|pickup|turn|unload> "
+                                   "or mission run --skip-cargo-approach")
             else:
-                self._run_pickup_mission()
+                self._run_mission_test(args[0], skip_cargo_approach=skip_cargo_approach)
         else:
             self._logger.error("Unknown command: %s", name)
         return True
 
-    def _run_mission(self):
+    def _run_mission_test(self, name: str, *, skip_cargo_approach: bool = False):
+        """Запускает один скилл миссии с фиксированными параметрами для проверки."""
         from mission.core import MissionContext
-        from mission.skills import TagObserver, SearchCargo, ApproachCargo, AlignCargo, PickupCargo
-        from mission.supervisor import MissionStage, MissionSupervisor
+        from mission.skills import (
+            AlignCargo, MotionPose, PickupCargo, SearchTags,
+            StepTowardPose, TurnDog, UnloadCargo,
+        )
+        from mission.supervisor import MissionSupervisor
 
-        observer = TagObserver(self._cam_handler, {0: 27.0, 1: 10.0})
-        stages = [
-            MissionStage("search", SearchCargo(self._dog, observer), 25, 30),
-            MissionStage("approach", ApproachCargo(self._dog, observer), 90, 60),
-            MissionStage("align", AlignCargo(self._dog, observer), 25, 30),
-            MissionStage("pickup", PickupCargo(self._dog, observer), 15, 1),
-        ]
-        result = MissionSupervisor(stages, self._logger, self._dog).run(MissionContext())
-        self._logger.info("Mission: %s (%s)", result.status.value, result.reason)
+        tag = "tag36h11:0"
+        size_mm = 27.0
+        context = MissionContext(
+            dog=self._dog,
+            camera=self._cam_handler,
+            logger=self._mission_logger,
+            cargo_vars={tag: size_mm, "tag36h11:1": size_mm},
+            walls=None,
+        )
+        context.cargo_id = 0
+        supervisor = MissionSupervisor(self._mission_logger, context)
+
+        try:
+            if name == "run":
+                result = supervisor.run_mission(skip_cargo_approach=skip_cargo_approach)
+                if result.success:
+                    self._mission_logger.info("Миссия завершена")
+                    self._cam_handler.set_mission_view("Миссия завершена", None)
+                else:
+                    self._mission_logger.error("Миссия остановлена: %s", result.error)
+                    self._cam_handler.set_mission_view(
+                        f"Миссия остановлена: {result.error.description}", None
+                    )
+            elif name == "search":
+                supervisor.execute_skill(SearchTags, skill_args=([tag],))
+            elif name == "step":
+                supervisor.execute_skill(
+                    StepTowardPose,
+                    MotionPose(0.0, 0.0, 0.0),
+                    MotionPose(100.0, 0.0, 0.0),
+                )
+            elif name == "align":
+                supervisor.execute_skill(AlignCargo)
+            elif name == "pickup":
+                supervisor.execute_skill(PickupCargo)
+            elif name == "turn":
+                supervisor.execute_skill(TurnDog, skill_args=(90.0, "cw"))
+            elif name == "unload":
+                supervisor.execute_skill(UnloadCargo)
+        finally:
+            self._dog.stop()
 
     def _run_dog_command(self, expression : str):
         """Вызывает публичный метод XGO_DOG с аргументами-литералами."""

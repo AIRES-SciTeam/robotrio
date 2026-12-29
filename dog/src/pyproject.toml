@@ -19,6 +19,9 @@ dependencies = [
 [tool.setuptools]
 packages = ["runner", "mission"]
 
+[tool.setuptools.package-data]
+mission = ["plan.mmd"]
+
 
 # "xgolib",
 # "picamera2",

@@ -97,7 +97,7 @@ def find_and_align_tag(logger : Logger, dog : XGO_DOG, camera : CameraHandler, *
                     return target
                 search_direction = 1 if angle > 0 else -1
 
-            turn_speed = positive_turn_speed if search_direction > 0 else negative_turn_speed
+            turn_speed = negative_turn_speed if search_direction > 0 else positive_turn_speed
             logger.info("Turn step: speed=%s, duration=%.2fs", turn_speed, turn_seconds)
             try:
                 dog.turn(turn_speed)

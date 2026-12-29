@@ -1,0 +1,6 @@
+xgolib
+picamera2
+pupil_apriltags
+opencv-python
+numpy
+prompt-toolkit<4,>=3.0

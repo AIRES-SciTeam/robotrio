@@ -19,7 +19,7 @@
         "camera_handler_params": {
             "apriltags_families": ["tag36h11", "tag25h9"],
             "save_to": "/home/pi/robotrio/logs/captures",
-            "record": false,
+            "record": true,
             "stream_port": 1265,
             "stream_interval": 0.05,
             "stream_tag_sizes_mm": {

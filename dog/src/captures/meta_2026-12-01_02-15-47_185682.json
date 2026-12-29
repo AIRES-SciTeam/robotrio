@@ -1,0 +1,16 @@
+{
+    "min_frame_interval": 0.03329,
+    "max_frame_interval": 0.033361,
+    "avg_frame_interval": 0.033327599086099245,
+    "min_receive_interval": 0.020565518,
+    "max_receive_interval": 0.046722342,
+    "avg_receive_interval": 0.033327529874458944,
+    "min_delay": 0.033385309,
+    "max_delay": 0.048543443,
+    "avg_delay": 0.035451501497234826,
+    "min_fps": 17.48382652798789,
+    "max_fps": 30.149183587244778,
+    "avg_fps": 29.912270367328855,
+    "total_frames_count": 4159,
+    "time_unit": "seconds"
+}
